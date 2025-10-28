@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1.0" />
+<title>Shooting Star Catcher</title>
+<style>
+    /* --- RESET-ish --- */
+    * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        user-select: none;
+    }
+
+    body {
+        background-color: #0d0f1a; /* 밤하늘 남색 */
+        color: #fff;
+        font-family: "Press Start 2P", system-ui, sans-serif;
+        /* 위 폰트는 없으면 기본 sans-serif로 (외부폰트 링크 안 씀) */
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        min-height: 100vh;
+    }
+
+    /* pixel-style border helper */
+    .pixel-frame {
+        background-color: #1a1d2f;
+        border: 4px solid #fff;
+        box-shadow:
+            0 0 0 4px #000,
+            0 0 0 6px #fff,
+            0 0 12px rgba(255,255,255,0.4);
+        image-rendering: pixelated;
+    }
+
+    #gameContainer {
+        position: relative;
+        width: 320px;
+        height: 480px;
+        border-radius: 8px;
+        overflow: hidden;
+    }
+
+    /* 작은 별 배경 (반짝이는 점들) */
+    #starfield {
+        position: absolute;
+        inset: 0;
+        background-image:
+            radial-gradient(#fff 0px, rgba(255,255,255,0) 2px),
+            radial-gradient(#ffd6f6 0px, rgba(255,214,246,0) 2px),
+            radial-gradient(#d6faff 0px, rgba(214,250,255,0) 2px);
+        background-size: 2px 2px, 2px 2px, 2px 2px;
+        /* 랜덤하게 흩뿌린 느낌을 위해 여러 레이어 translate */
+        background-position:
+            20px 40px,
+            100px 140px,
+            200px 80px;
+        filter: blur(0.3px);
+        z-index: 0;
+    }
+
+    /* 상단 UI 바 */
+    #hud {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 64px;
+        background-color: #00000088;
+        border-bottom: 4px solid #fff;
+        box-shadow: 0 4px #000;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        padding: 6px 10px;
+        font-size: 10px;
+        line-height: 1.4;
+        z-index: 10;
+    }
+
+    #hudRow1,
+    #hudRow2 {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+
+    .hudLabel {
+        color: #ffd966;
+        text-shadow: 0 0 4px #ffd966;
+        font-weight: bold;
+        font-size: 10px;
+    }
+
+    .hudValue {
+        color: #ffffff;
+        text-shadow: 0 0 4px #fff;
+        font-weight: bold;
+        font-size: 12px;
+        min-width: 40px;
+        text-align: right;
+    }
+
+    #startButton,
+    #restartButton {
+        background-color: #ff82c3;
+        border: 3px solid #fff;
+        box-shadow: 0 3px #000;
+        padding: 4px 8px;
+        font-size: 10px;
+        color: #fff;
+        font-weight: bold;
+        cursor: pointer;
+        border-radius: 4px;
+    }
+
+    #startButton:active,
+    #restartButton:active {
+        box-shadow: 0 1px #000;
+        transform: translateY(2px);
+    }
+
+    /* 게임 영역 (별 떨어지는 곳) */
+    #playArea {
+        position: absolute;
+        left: 0;
+        top: 64px;
+        width: 100%;
+        height: calc(100% - 64px);
+        overflow: hidden;
+        z-index: 1;
+    }
+
+    /* 떨어지는 별 */
+    .fallingStar {
+        position: absolute;
+        top: -40px;
+        width: 28px;
+        height: 28px;
+        background: radial-gradient(circle at 30% 30%, #fff 0%, #ffe066 40%, #ffbb00 70%, #0000 71%);
+        border: 2px solid #fff;
+        border-radius: 6px;
+        box-shadow:
+            0 0 4px #fff,
+            0 0 8px #ffd966,
+            0 0 12px #ffea99;
+        image-rendering: pixelated;
+        cursor: crosshair;
+    }
+
+    /* 꼬리: 약간의 shooting 느낌 */
+    .fallingStar::after {
+        content: '';
+        position: absolute;
+        right: -12px;
+        top: 10px;
+        width: 20px;
+        height: 6px;
+        background: linear-gradient(
+            to right,
+            rgba(255,255,255,0.8) 0%,
+            rgba(255,255,255,0) 80%
+        );
+        border-radius: 3px;
+        filter: blur(1px);
+    }
+
+    /* "Make a wish!" 팝업 */
+    .wishText {
+        position: absolute;
+        font-size: 10px;
+        font-weight: bold;
+        color: #ff82c3;
+        text-shadow:
+            0 0 2px #fff,
+            0 0 4px #ff82c3,
+            0 0 6px #ff82c3;
+        pointer-events: none;
+        animation: floatUp 0.7s ease-out forwards;
+        white-space: nowrap;
+    }
+
+    @keyframes floatUp {
+        0% { opacity: 1; transform: translateY(0); }
+        100% { opacity: 0; transform: translateY(-20px); }
+    }
+
+    /* 게임 끝 오버레이 */
+    #gameOverScreen {
+        position: absolute;
+        inset: 0;
+        background-color: #000000cc;
+        border-top: 4px solid #fff;
+        border-left: 4px solid #fff;
+        border-right: 4px solid #fff;
+        border-bottom: 4px solid #fff;
+        box-shadow:
+            0 0 0 4px #000,
+            0 0 0 6px #fff,
+            0 0 12px rgba(255,255,255,0.4);
+        display: none; /* hidden by default */
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        text-align: center;
+        z-index: 20;
+        padding: 20px;
+    }
+
+    #gameOverText {
+        font-size: 12px;
+        line-height: 1.6;
+        color: #fff;
+        text-shadow: 0 0 4px #fff;
+        margin-bottom: 12px;
+    }
+
+    #finalScoreDisplay {
+        color: #ffd966;
+        text-shadow: 0 0 4px #ffd966;
+        font-size: 14px;
+        font-weight: bold;
+        margin-bottom: 16px;
+    }
+
+    footer {
+        position: absolute;
+        bottom: 4px;
+        left: 0;
+        width: 100%;
+        text-align: center;
+        font-size: 8px;
+        color: #888;
+        pointer-events: none;
+    }
+</style>
+</head>
+<body>
+<div id="gameContainer" class="pixel-frame">
+    <div id="starfield"></div>
+
+    <div id="hud">
+        <div id="hudRow1">
+            <div class="hudLabel">SCORE</div>
+            <div id="scoreValue" class="hudValue">0</div>
+            <button id="startButton">START</button>
+        </div>
+        <div id="hudRow2">
+            <div class="hudLabel">TIME</div>
+            <div id="timeValue" class="hudValue">20</div>
+            <div style="font-size:8px;color:#8afcff;text-shadow:0 0 4px #8afcff;font-weight:bold;">
+                Catch the stars!
+            </div>
+        </div>
+    </div>
+
+    <div id="playArea"></div>
+
+    <div id="gameOverScreen">
+        <div id="gameOverText">
+            ★ GAME OVER ★<br/>
+            Your wish has been recorded.
+        </div>
+        <div id="finalScoreDisplay">Score: 0</div>
+        <button id="restartButton">RESTART</button>
+    </div>
+
+    <footer>Make a wish ✨</footer>
+</div>
+
+<script>
+(function(){
+    // --- DOM refs ---
+    const playArea = document.getElementById("playArea");
+    const scoreValue = document.getElementById("scoreValue");
+    const timeValue = document.getElementById("timeValue");
+    const startButton = document.getElementById("startButton");
+    const gameOverScreen = document.getElementById("gameOverScreen");
+    const finalScoreDisplay = document.getElementById("finalScoreDisplay");
+    const restartButton = document.getElementById("restartButton");
+
+    // --- game state ---
+    let score = 0;
+    let timeLeft = 20; // seconds
+    let gameRunning = false;
+    let spawnIntervalId = null;
+    let timerIntervalId = null;
+
+    // Create a star element and animate it falling
+    function spawnStar() {
+        if (!gameRunning) return;
+
+        const star = document.createElement("div");
+        star.className = "fallingStar";
+
+        // random X position within playArea width
+        const areaRect = playArea.getBoundingClientRect();
+        const starWidth = 28;
+        const maxX = areaRect.width - starWidth - 4; // little padding
+        const randomX = Math.floor(Math.random() * (maxX < 0 ? 0 : maxX));
+        star.style.left = randomX + "px";
+
+        // random fall duration (speed variation)
+        const fallDuration = 1500 + Math.random()*800; // 1.5s ~ 2.3s
+        const startTime = performance.now();
+
+        // click handler
+        star.addEventListener("click", function (e) {
+            if (!gameRunning) return;
+            score++;
+            scoreValue.textContent = score;
+            // show wish text
+            showWishText(e.clientX, e.clientY, playArea);
+            // remove the star
+            star.remove();
+        });
+
+        playArea.appendChild(star);
+
+        // manual animation loop for falling
+        function fallFrame(now){
+            const elapsed = now - startTime;
+            const progress = elapsed / fallDuration;
+            const y = progress * (areaRect.height + 40); // go past bottom a bit
+            star.style.top = y + "px";
+
+            if (progress < 1 && gameRunning) {
+                requestAnimationFrame(fallFrame);
+            } else {
+                // cleanup if it falls off
+                star.remove();
+            }
+        }
+        requestAnimationFrame(fallFrame);
+    }
+
+    // little floating "Make a wish!" text
+    function showWishText(clientX, clientY, container) {
+        const rect = container.getBoundingClientRect();
+        const wish = document.createElement("div");
+        wish.className = "wishText";
+        wish.textContent = "Make a wish!";
+
+        // convert click coords to container coords
+        const x = clientX - rect.left;
+        const y = clientY - rect.top;
+        wish.style.left = x + "px";
+        wish.style.top = y + "px";
+
+        container.appendChild(wish);
+
+        // remove after animation ends
+        setTimeout(() => {
+            wish.remove();
+        }, 700);
+    }
+
+    // countdown timer
+    function startTimer() {
+        timeLeft = 20;
+        timeValue.textContent = timeLeft;
+        timerIntervalId = setInterval(() => {
+            timeLeft -= 1;
+            timeValue.textContent = timeLeft;
+            if (timeLeft <= 0) {
+                endGame();
+            }
+        }, 1000);
+    }
+
+    function startSpawning() {
+        // spawn every ~400ms
+        spawnIntervalId = setInterval(() => {
+            spawnStar();
+        }, 400);
+    }
+
+    function startGame() {
+        if (gameRunning) return;
+        gameRunning = true;
+
+        // reset state
+        score = 0;
+        scoreValue.textContent = score;
+        timeLeft = 20;
+        timeValue.textContent = timeLeft;
+
+        // hide game over screen if visible
+        gameOverScreen.style.display = "none";
+
+        startTimer();
+        startSpawning();
+    }
+
+    function stopLoops() {
+        gameRunning = false;
+
+        if (spawnIntervalId) {
+            clearInterval(spawnIntervalId);
+            spawnIntervalId = null;
+        }
+        if (timerIntervalId) {
+            clearInterval(timerIntervalId);
+            timerIntervalId = null;
+        }
+    }
+
+    function endGame() {
+        stopLoops();
+
+        // clean up remaining stars
+        const stars = document.querySelectorAll(".fallingStar");
+        stars.forEach(star => star.remove());
+
+        finalScoreDisplay.textContent = "Score: " + score;
+        gameOverScreen.style.display = "flex";
+    }
+
+    // --- event listeners ---
+    startButton.addEventListener("click", startGame);
+    restartButton.addEventListener("click", startGame);
+
+    // (optional) pressing space to start/restart for convenience
+    window.addEventListener("keydown", (e) => {
+        if (e.code === "Space") {
+            if (!gameRunning) {
+                startGame();
+            }
+        }
+    });
+})();
+</script>
+</body>
+</html>
